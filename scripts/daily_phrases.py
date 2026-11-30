@@ -46,7 +46,7 @@ MAIN_KEYS = ["record", "up", "steady", "support"]
 REACTION_KEYS = ["reaction_" + k for k in MAIN_KEYS]
 # необязательное поле: повод для радости этого дня — отдельной строкой в конце сообщения
 OPTIONAL_KEYS = ["occasion", "occasion_title", "occasion_icon", "occasion_kind", "occasion_sources"]
-ICONS = ["gift", "heart", "smile", "snowflake", "candy", "family", "tree", "star", "tea", "cake", "toy", "pancakes"]
+ICONS = ["gift", "heart", "smile", "snowflake", "candy", "family", "tree", "star", "tea", "cake", "toy", "pancakes", "pets", "lights"]
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 # Папки scratchpad сессий Claude, запущенных в этом репозитории
 SCRATCH_GLOB = "/private/tmp/claude-*/-Users-alisatitova-Documents-wallpapers/*/scratchpad/phrases.json"
@@ -57,7 +57,11 @@ JOY_HINT = """Повод нужен каждый календарный день
 официальными или всемирными. Если подходящего праздника нет, выбери маленькую радость дня (чайная пауза,
 тёплые слова, семейная игра): occasion_kind=small_joy, occasion_sources=[]. Не выдавай идею за праздник.
 Заполни occasion (до 160 символов), occasion_title (до 26) и occasion_icon. Значок выбирай из:
-gift, heart, smile, snowflake, candy, family, tree, star, tea, cake, toy, pancakes.
+gift, heart, smile, snowflake, candy, family, tree, star, tea, cake, toy, pancakes, pets, lights.
+Выбирай по видимому сюжету: pets — кот и пёс с игрушками, lights — окно с зажжённой гирляндой.
+Проверь, что тему можно узнать по рисунку без заголовка. Общей ассоциации «уют/забота» недостаточно:
+домики не заменяют животных, ёлка не заменяет гирлянду. Не повторяй сюжет последних семи дней
+ради другой палитры. Если подходящей сцены нет, выбери другую уместную тему с точным рисунком.
 Рисунок уже встроен в шаблон и меняется по значку. Генерировать, скачивать или загружать картинки НЕ нужно."""
 
 

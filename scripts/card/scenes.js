@@ -94,7 +94,61 @@
       Array.from({length:36},()=>circle(36+rnd()*1008,15+rnd()*365,1.5+rnd()*2.2,C.cream,`opacity="${.25+rnd()*.45}"`)).join('')+
       path('M0 412Q180 370 350 410T700 411T1080 405V460H0Z',C.snow)+ellipse(540,429,410,18,'#cadae4','opacity=".4"');
   }
+  function cat(x,y,s=1,color=C.wood) {
+    return group(x,y,s,
+      path('M57 155C137 172 151 98 113 85','none',`stroke="${color}" stroke-width="24" stroke-linecap="round"`)+
+      ellipse(0,126,59,77,color)+ellipse(0,140,32,49,C.cream)+
+      rect(-46,171,40,22,11,color)+rect(6,171,40,22,11,color)+
+      path('M-55 15-57-43-16-13M55 15 57-43 16-13',color)+
+      path('M-45-9-47-28-29-13M45-9 47-28 29-13',C.red)+
+      ellipse(0,24,66,54,color)+ellipse(-23,38,25,19,C.cream)+ellipse(23,38,25,19,C.cream)+
+      ellipse(-24,17,5,8,C.ink)+ellipse(24,17,5,8,C.ink)+path('M-8 30H8L0 39Z',C.red)+
+      path('M0 39Q-8 52-17 43M0 39Q8 52 17 43','none',`stroke="${C.ink}" stroke-width="3" stroke-linecap="round"`)+
+      [-1,1].map(d=>line(d*40,34,d*83,23,C.cream,3)+line(d*42,45,d*85,49,C.cream,3)).join('')+
+      rect(-47,68,94,18,8,C.pine)+circle(0,85,9,C.gold));
+  }
+  function dog(x,y,s=1,color='#d9a66b') {
+    return group(x,y,s,
+      path('M-60 134Q-129 110-100 69','none',`stroke="${color}" stroke-width="25" stroke-linecap="round"`)+
+      ellipse(0,126,65,76,color)+ellipse(0,140,34,50,C.cream)+
+      rect(-56,172,47,24,12,color)+rect(9,172,47,24,12,color)+
+      circle(0,21,65,color)+ellipse(-57,31,23,59,C.wood, 'transform="rotate(18 -57 31)"')+
+      ellipse(57,31,23,59,C.wood,'transform="rotate(-18 57 31)"')+
+      circle(-23,12,6,C.ink)+circle(23,12,6,C.ink)+ellipse(0,40,33,27,C.cream)+
+      ellipse(0,29,13,9,C.ink)+path('M-17 49Q0 68 17 49','none',`stroke="${C.ink}" stroke-width="4" stroke-linecap="round"`)+
+      path('M-5 59H11V69Q3 81-5 69Z',C.red)+rect(-45,78,90,16,7,C.red)+star(0,101,.42,C.gold));
+  }
+  function fairyLights(points,colors=[C.gold,C.red,C.mint,C.lilac]) {
+    return points.map(([x,y],i)=>circle(x,y+12,23,colors[i%colors.length],'opacity=".12"')+
+      line(x,y-3,x,y+6,C.ink,3)+ellipse(x,y+13,7,12,colors[i%colors.length])+
+      ellipse(x-2,y+9,2,4,C.cream,'opacity=".8"')).join('');
+  }
   const SCENES = {
+    pets: {id:'pets-playtime', title:'Кот и пёс: время играть', top:'#4e536f', bottom:'#283d50', draw(v) {
+      return windowPane(416,15,248,188)+
+        rect(105,223,870,161,42,'#395e69')+rect(80,269,87,126,30,C.mint)+rect(913,269,87,126,30,C.mint)+
+        rect(187,300,706,80,24,'#2d4c59')+ellipse(540,414,367,32,'#d8b7a1')+
+        cat(337,153,1.16,[C.wood,'#bdaba4','#cb9862'][v])+dog(726,144,1.2)+
+        circle(531,376,31,C.red)+path('M505 360Q532 369 548 399M516 401Q532 376 560 370','none',`stroke="${C.cream}" stroke-width="4"`)+
+        circle(855,390,28,C.lilac)+path('M837 373Q865 381 875 402M829 387Q855 394 863 417M852 365Q840 394 878 389','none',`stroke="${C.cream}" stroke-width="3"`)+
+        path('M879 395Q924 419 957 393','none',`stroke="${C.lilac}" stroke-width="4" stroke-linecap="round"`)+
+        path('M189 393H264L254 420H199Z',C.gold)+ellipse(226,392,38,9,C.cream)+
+        path('M511 239C485 215 501 194 518 208C538 188 558 211 532 233L520 245Z',C.red)+
+        pine(132,104,.75,C.pine,false)+star(850,83,.75,C.gold);
+    }},
+    lights: {id:'december-lights', title:'Зажигаем декабрь', top:'#484769', bottom:'#263c54', draw(v) {
+      const bulbs=Array.from({length:11},(_,i)=>[160+i*76,24+70*Math.sin(i*Math.PI/10)]);
+      return windowPane(326,21,428,269)+
+        path('M160 24Q540 166 920 24','none',`stroke="${C.ink}" stroke-width="5"`)+fairyLights(bulbs)+
+        line(540,126,540,178,C.gold,3)+star(540,210,1.55,C.gold)+star(540,210,1.05,C.cream)+
+        line(254,121,254,205,C.gold,3)+circle(254,238,32,[C.red,C.lilac,C.mint][v])+rect(246,202,16,10,3,C.gold)+
+        line(826,115,826,195,C.gold,3)+circle(826,226,30,C.mint)+rect(818,192,16,10,3,C.gold)+
+        table(361)+mug(235,300,.48,C.red)+mug(758,301,.48,C.pine)+
+        rect(468,313,58,46,8,C.wood)+ellipse(497,314,29,10,C.cream)+ellipse(497,313,14,5,C.gold)+
+        path('M521 334Q589 288 698 334','none',`stroke="${C.ink}" stroke-width="3"`)+
+        fairyLights([[554,320],[601,310],[648,316],[688,330]])+
+        pine(133,205,1.1,C.pine,false)+gift(896,318,.58,C.lilac);
+    }},
     gift: {id:'gift-workshop', title:'Мастерская подарков', top:'#315568', bottom:'#173047', draw(v) {
       return windowPane(413,28,245,222)+line(163,0,163,119,C.gold,3)+line(860,0,860,89,C.gold,3)+
         star(163,135,1.1)+star(860,105,.8,C.cream)+table(352)+gift(220,235,1.05,[C.red,C.lilac,C.mint][v])+
