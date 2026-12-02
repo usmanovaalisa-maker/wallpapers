@@ -333,10 +333,6 @@ def stats_line(result):
         previous_day = dt.date.fromisoformat(result["prev_start"]).strftime("%d.%m")
         change = f"{delta:+.1f}".replace(".", ",").replace("-", "−")
         lines += ["", f"Сумма заказов к {previous_day}: {change}%."]
-    if result.get("period_orders_amount"):
-        first = dt.date.fromisoformat(result["period_from"]).strftime("%d.%m.%Y")
-        lines += ["", f"Сумма заказов с {first} по {day}:",
-                  "; ".join(f"{label}: {money(result['period_orders_amount'][key])}" for key, label, _ in MARKETS) + "."]
     return "\n".join(lines)
 
 

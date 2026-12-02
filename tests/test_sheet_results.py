@@ -62,6 +62,25 @@ class SheetResultsTests(unittest.TestCase):
                 result['year_comparison'] = {'date': '2025-11-03', 'orders_amount': previous}
                 self.assertEqual(sheet.year_comparison_lines(result)[-1], 'Итого: ' + expected)
 
+    def test_year_comparison_replaces_accumulated_block_in_message(self):
+        result = sheet.collect(TODAY, as_csv(fixture()))
+        self.assertIsNotNone(result["period_orders_amount"])
+        for previous in ("800", None, "0"):
+            with self.subTest(previous=previous):
+                result["year_comparison"] = {
+                    "date": "2025-11-03", "orders_amount": previous,
+                }
+                message = sheet.stats_line(result)
+                self.assertIn("Заказы за вчера 03.11.26 = 1 000", message)
+                self.assertIn("Заказы год назад 03.11.25 = ", message)
+                self.assertEqual(message.count("Заказы за вчера"), 1)
+                self.assertNotIn("Сумма заказов с ", message)
+                self.assertIn("Сумма заказов к 02.11:", message)
+                self.assertLess(message.index("[B]ВБ[/B]"), message.index("[B]Озон[/B]"))
+                self.assertLess(message.index("[B]Озон[/B]"), message.index("[B]Итого[/B]"))
+                if previous == "800":
+                    self.assertIn("Итого: +25%", message)
+
     def test_year_comparison_distinguishes_missing_history_from_zero(self):
         result = sheet.collect(TODAY, as_csv(fixture()))
         result['year_comparison'] = {'date': '2025-11-03', 'orders_amount': None}
@@ -142,7 +161,7 @@ class SheetResultsTests(unittest.TestCase):
         self.assertIn("−30 ₽", message)
         self.assertIn("82,9%", message)
         self.assertNotIn("заказов на", message)  # Количество заказов в источнике не дано.
-        self.assertIn("02.11.2026", message)  # Накопительный итог — только за фактический период.
+        self.assertNotIn("Сумма заказов с ", message)  # Сезонный накопительный блок удалён из рассылки.
 
     def test_current_and_legacy_headers_preserve_values_with_requested_labels(self):
         rows = fixture()
