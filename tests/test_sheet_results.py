@@ -31,7 +31,81 @@ def as_csv(rows):
     return out.getvalue()
 
 
+def history_payload(day=dt.date(2026, 11, 3), amount=1000):
+    previous = sheet.year_ago(day)
+    dates = [f"Date({d.year},{d.month - 1},{d.day})" for d in (day, previous)]
+    return {"status": "ok", "table": {
+        "cols": [{"type": t} for t in ["date", "date", "string", "number", "string"]],
+        "rows": [{"c": [{"v": v} for v in dates + ["НГ 2026! ВБ+Озон", amount, "Загружено"]]}]}}
+
+
 class SheetResultsTests(unittest.TestCase):
+    def test_year_comparison_uses_same_calendar_date_combined_market_and_exact_amount(self):
+        raw = json.dumps(history_payload(amount=99.99))
+        result = sheet.collect(TODAY, as_csv(fixture()))
+        result['revenue'] = 100.49
+        result['orders_amount_exact'] = '100.49'
+        result['year_comparison'] = sheet.parse_year_comparison(raw, TODAY - dt.timedelta(days=1))
+        lines = sheet.year_comparison_lines(result)
+        self.assertEqual(lines, ["Заказы за вчера 03.11.26 = 100", "Заказы год назад 03.11.25 = 100", "Итого: +1%"])
+        # Считаем по копейкам: разница двух округлённых сумм здесь дала бы ноль.
+        message = sheet.stats_line(result)
+        self.assertLess(message.index('Валовая прибыль', message.index('[B]Итого[/B]')), message.index('Заказы за вчера'))
+        self.assertLess(message.index('Заказы год назад'), message.index('Сумма заказов к'))
+
+    def test_year_comparison_growth_decline_and_zero_change(self):
+        result = sheet.collect(TODAY, as_csv(fixture()))
+        for current, previous, expected in [('1170', '1000', '+17%'), ('7777777', '8888888', '−13%'),
+                                             ('1000', '1000', '0%'), ('999.9', '1000', '0%'), ('0', '1000', '−100%')]:
+            with self.subTest(current=current, previous=previous):
+                result['orders_amount_exact'] = current
+                result['year_comparison'] = {'date': '2025-11-03', 'orders_amount': previous}
+                self.assertEqual(sheet.year_comparison_lines(result)[-1], 'Итого: ' + expected)
+
+    def test_year_comparison_distinguishes_missing_history_from_zero(self):
+        result = sheet.collect(TODAY, as_csv(fixture()))
+        result['year_comparison'] = {'date': '2025-11-03', 'orders_amount': None}
+        self.assertEqual(sheet.year_comparison_lines(result)[1:], ['Заказы год назад 03.11.25 = нет данных', 'Итого: нет данных'])
+        result['year_comparison'] = {'date': '2025-11-03', 'orders_amount': '0'}
+        self.assertEqual(sheet.year_comparison_lines(result)[1:], ['Заказы год назад 03.11.25 = 0', 'Итого: нет базы для сравнения (год назад 0)'])
+        self.assertTrue(result['ready'])  # История не подменяет и не блокирует готовые основные итоги.
+
+    def test_history_rejects_wrong_dates_scope_unloaded_duplicates_and_formula_errors(self):
+        for bad in ['comparison_date', 'source_date', 'scope', 'unloaded', 'duplicate', 'empty', 'formula', 'negative']:
+            payload = history_payload()
+            cells = payload['table']['rows'][0]['c']
+            if bad == 'comparison_date': cells[0]['v'] = 'Date(2026,10,2)'
+            if bad == 'source_date': cells[1]['v'] = 'Date(2025,10,2)'
+            if bad == 'scope': cells[2]['v'] = 'НГ 2026! ВБ'
+            if bad == 'unloaded': cells[4]['v'] = 'Нет данных'
+            if bad == 'duplicate': payload['table']['rows'] *= 2
+            if bad == 'empty': cells[3] = None
+            if bad == 'formula': cells[3] = {'v': None, 'f': '#REF!'}
+            if bad == 'negative': cells[3]['v'] = -1
+            with self.subTest(bad=bad), self.assertRaises(sheet.SheetError):
+                sheet.parse_year_comparison(json.dumps(payload), TODAY - dt.timedelta(days=1))
+
+    def test_live_collection_adds_history_and_network_failure_does_not_invent_zero(self):
+        headers = ['Дата сравнения', 'Дата источника', 'Группа', 'Заказы, ₽'] + [''] * 9 + ['Данные']
+        with patch.object(sheet, 'read_csv', return_value=as_csv(fixture())), \
+                patch.object(sheet, 'source_base', return_value='https://docs.google.com/spreadsheets/d/test'), \
+                patch.object(sheet, 'fetch', side_effect=[as_csv([headers]), json.dumps(history_payload())]) as fetch:
+            result = sheet.collect(TODAY)
+        self.assertTrue(result['ready'])
+        self.assertEqual(result['year_comparison']['orders_amount'], '1000')
+        self.assertIn('1131424653', fetch.call_args_list[0].args[0])
+        with patch.object(sheet, 'source_base', side_effect=sheet.SheetError('Нет доступа')):
+            history = sheet.collect_year_comparison(TODAY - dt.timedelta(days=1))
+        self.assertIsNone(history['orders_amount'])
+        self.assertEqual(history['error'], 'Нет доступа')
+
+    def test_leap_day_is_not_silently_compared_with_february_28(self):
+        with patch.object(sheet, 'fetch') as fetch:
+            history = sheet.collect_year_comparison(dt.date(2028, 2, 29))
+        self.assertIsNone(history['date'])
+        self.assertIsNone(history['orders_amount'])
+        fetch.assert_not_called()
+
     def test_precise_cells_drive_totals_and_inconsistent_reads_are_rejected(self):
         rows = fixture()
         raw_rows = []

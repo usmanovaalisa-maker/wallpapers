@@ -51,21 +51,87 @@ def number(value, percent=False):
     return result
 
 
-def read_csv():
+def source_base():
     source = os.environ.get("NG_SHEETS_URL", "").strip()
     parsed = urllib.parse.urlparse(source)
     match = re.fullmatch(r"/spreadsheets/d/([A-Za-z0-9_-]+)(?:/.*)?", parsed.path)
     if parsed.scheme != "https" or parsed.hostname != "docs.google.com" or not match:
         raise SheetError("Не настроен адрес таблицы NG_SHEETS_URL")
+    return "https://docs.google.com/spreadsheets/d/" + match[1]
+
+
+def read_csv():
+    base = source_base()
     gid = os.environ.get("NG_SHEETS_GID") or "1887142559"
     if not gid.isdigit():
         raise SheetError("Некорректный номер вкладки")
-    base = "https://docs.google.com/spreadsheets/d/" + match[1]
     formatted = fetch(base + "/export?" + urllib.parse.urlencode(
         {"format": "csv", "gid": gid, "range": "A1:P1000"}))
     raw = fetch(base + "/gviz/tq?" + urllib.parse.urlencode(
         {"gid": gid, "headers": "0", "range": "A7:P1000", "tqx": "out:json"}))
     return precise_csv(formatted, raw)
+
+
+def year_ago(day):
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:  # У 29 февраля может не быть той же даты год назад.
+        return None
+
+
+def history_group():
+    season = re.fullmatch(r"НГ (\d{4})", os.environ.get("NG_SHEETS_SEASON", "НГ 2027"))
+    if not season:
+        raise SheetError("Не определён прошлый новогодний сезон")
+    return f"НГ {int(season[1]) - 1}! ВБ+Озон"
+
+
+def parse_year_comparison(raw, day):
+    """Только та же дата прошлого года и вся прошлогодняя группа ВБ+Озон."""
+    previous = year_ago(day)
+    try:
+        body = raw if raw.lstrip().startswith("{") else raw[raw.index("(") + 1:raw.rindex(")")]
+        payload = json.loads(body, parse_float=Decimal)
+        table = payload["table"]
+        if payload["status"] != "ok" or [c["type"] for c in table["cols"]] != ["date", "date", "string", "number", "string"]:
+            raise ValueError
+        if len(table["rows"]) != 1 or previous is None:
+            raise ValueError
+        cells = table["rows"][0]["c"]
+        if len(cells) != 5:
+            raise ValueError
+        values = [cell.get("v") if cell else None for cell in cells]
+        expected_dates = [f"Date({d.year},{d.month - 1},{d.day})" for d in (day, previous)]
+        if values[:2] != expected_dates or values[2] != history_group() or values[4] != "Загружено":
+            raise ValueError
+        amount = number(values[3]) if values[3] is not None else None
+        if amount is None or amount < 0:
+            raise ValueError
+        return {"date": previous.isoformat(), "orders_amount": str(amount), "error": None}
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise SheetError("Нет единственной загруженной суммы заказов за ту же дату прошлого года") from None
+
+
+def collect_year_comparison(day):
+    previous = year_ago(day)
+    result = {"date": previous.isoformat() if previous else None, "orders_amount": None, "error": None}
+    try:
+        if previous is None:
+            raise SheetError("В прошлом году нет соответствующей календарной даты")
+        base = source_base()
+        # Та же таблица, вкладка «Данные свод». Настройки сезона в живой книге не меняем.
+        gid = "1131424653"
+        headers = list(csv.reader(io.StringIO(fetch(base + "/export?" + urllib.parse.urlencode(
+            {"format": "csv", "gid": gid, "range": "A1:N1"})))))
+        if len(headers) != 1 or headers[0][:4] != ["Дата сравнения", "Дата источника", "Группа", "Заказы, ₽"] or headers[0][13:] != ["Данные"]:
+            raise SheetError("Изменилась структура исторических данных таблицы")
+        query = f"select A,B,C,D,N where B = date '{previous.isoformat()}' and C = '{history_group()}'"
+        raw = fetch(base + "/gviz/tq?" + urllib.parse.urlencode(
+            {"gid": gid, "headers": "0", "range": "A2:N1000", "tq": query, "tqx": "out:json"}))
+        return parse_year_comparison(raw, day)
+    except (SheetError, UnicodeError) as error:
+        result["error"] = str(error)
+        return result
 
 
 def fetch(url):
@@ -190,7 +256,7 @@ def parse(text, today):
     return {"source_type": "google_sheet", "source_label": "Google Sheets — «Свод по дням»",
             "sources": ["Google Sheets — «Свод по дням»"], "errors": [], "ready": True, "not_loaded": [],
             "level": level, "start": yesterday.isoformat(), "end": yesterday.isoformat(), "days": 1,
-            "orders": None, "revenue": float(amount), "profit": float(current["total"]["profit"]),
+            "orders": None, "revenue": float(amount), "orders_amount_exact": str(amount), "profit": float(current["total"]["profit"]),
             "profit_label": "Валовая прибыль", "source_profit_header": rows[4][10].strip(),
             "prev_revenue": float(previous["total"]["orders_amount"]) if previous else None,
             "prev_start": previous_date.isoformat(),
@@ -203,7 +269,10 @@ def parse(text, today):
 
 def collect(today, text=None):
     try:
-        return parse(read_csv() if text is None else text, today)
+        result = parse(read_csv() if text is None else text, today)
+        if text is None:
+            result["year_comparison"] = collect_year_comparison(today - dt.timedelta(days=1))
+        return result
     except (SheetError, UnicodeError) as error:
         day = (today - dt.timedelta(days=1)).isoformat()
         return {"source_type": "google_sheet", "source_label": "Google Sheets — «Свод по дням»",
@@ -222,6 +291,29 @@ def percentage(value):
     return "нет данных" if value is None else f"{value * 100:.1f}".replace(".", ",").replace("-", "−") + "%"
 
 
+def year_comparison_lines(result):
+    comparison = result.get("year_comparison")
+    if comparison is None:
+        return []
+    day = dt.date.fromisoformat(result["end"]).strftime("%d.%m.%y")
+    current = Decimal(result.get("orders_amount_exact", str(result["revenue"])))
+    lines = [f"Заказы за вчера {day} = {money(current).removesuffix(' ₽')}"]
+    if not comparison.get("date"):
+        return lines + ["Заказы год назад = нет соответствующей даты", "Итого: нет данных"]
+    previous_day = dt.date.fromisoformat(comparison["date"]).strftime("%d.%m.%y")
+    previous = comparison.get("orders_amount")
+    if previous is None:
+        return lines + [f"Заказы год назад {previous_day} = нет данных", "Итого: нет данных"]
+    previous = Decimal(previous)
+    lines.append(f"Заказы год назад {previous_day} = {money(previous).removesuffix(' ₽')}")
+    if previous == 0:
+        return lines + ["Итого: нет базы для сравнения (год назад 0)"]
+    change = ((current / previous - 1) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    # Округлённый ноль не показываем как «−0%» или «+0%».
+    label = "0" if change == 0 else f"{change:+.0f}".replace("-", "−")
+    return lines + [f"Итого: {label}%"]
+
+
 def stats_line(result):
     if not result.get("ready"):
         return ""
@@ -233,6 +325,9 @@ def stats_line(result):
         lines += ["", f"[B]{label}[/B]",
                   f"Заказы: {money(values['orders_amount'])}; продажи: {money(values['sales'])}.",
                   f"Выкуп: {percentage(values['buyout'])}; {profit_label}: {money(values['profit'])} (Маржа: {percentage(values['margin'])})."]
+    comparison = year_comparison_lines(result)
+    if comparison:
+        lines += [""] + comparison
     if result.get("prev_revenue") is not None and result["prev_revenue"] > 0:
         delta = (result["revenue"] / result["prev_revenue"] - 1) * 100
         previous_day = dt.date.fromisoformat(result["prev_start"]).strftime("%d.%m")
@@ -251,6 +346,11 @@ def control_text(result):
         return "\n".join(lines + ["Отправка отложена: " + "; ".join(result["errors"])])
     lines += ["Показатели взяты из ячеек таблицы; заказы — сумма в рублях.", stats_line(result), "",
               f"Уровень текста: {result['level']} (по общей сумме заказов)."]
+    if result.get("year_comparison"):
+        comparison = result["year_comparison"]
+        lines.append("Годовое сравнение: та же Google-таблица, вкладка «Данные свод», прошлая группа ВБ+Озон; одинаковые календарные даты.")
+        if comparison.get("error"):
+            lines.append("Годовое сравнение недоступно: " + comparison["error"])
     if result.get("corporate_profit"):
         from corporate_profit import footer
         corporate = result["corporate_profit"]
