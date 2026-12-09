@@ -1,4 +1,4 @@
-"""Новогодняя рассылка: значения вкладки «Свод по дням» Google Sheets.
+"""Новогодняя рассылка: суммы/маржа Google Sheets, готовый процент выкупа TrueStats.
 
 Адрес хранится только в NG_SHEETS_URL, не в публичном репозитории.
 Данные читаются в памяти; суммы не выводятся в журналы и не записываются в Git.
@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from truestats_buyout import collect as collect_buyout, BuyoutError
 
 
 class SheetError(ValueError):
@@ -154,7 +155,10 @@ def precise_csv(formatted, raw):
         body = raw if raw.lstrip().startswith("{") else raw[raw.index("(") + 1:raw.rindex(")")]
         payload = json.loads(body, parse_float=Decimal)
         table = payload["table"]
-        if payload["status"] != "ok" or [c["type"] for c in table["cols"]] != ["date"] + ["number"] * 15:
+        types = [c["type"] for c in table["cols"]]
+        if payload["status"] != "ok" or len(types) != 16 or any(
+                kind != ("date" if i == 0 else "number")
+                for i, kind in enumerate(types) if not 7 <= i <= 9):
             raise ValueError
         values = {}
         for row in table["rows"]:
@@ -178,12 +182,15 @@ def precise_csv(formatted, raw):
             if exact is None or len(exact) != 15:
                 raise ValueError
             for i, value in enumerate(exact, 1):
-                screen = number(row[i], percent=7 <= i <= 9)
-                precise = number(value, percent=7 <= i <= 9)
-                tolerance = Decimal("0.00051") if 7 <= i <= 9 or 13 <= i <= 15 else Decimal("0.51")
+                if 7 <= i <= 9:  # Эти ячейки не являются источником процента выкупа.
+                    continue
+                screen = number(row[i])
+                precise = number(value)
+                tolerance = Decimal("0.00051") if 13 <= i <= 15 else Decimal("0.51")
                 if (screen is None) != (precise is None) or (screen is not None and abs(screen - precise) > tolerance):
                     raise ValueError
             row[1:16] = exact
+            row[7:10] = [""] * 3
             seen.add(date)
         if seen != set(values):
             raise ValueError
@@ -226,7 +233,7 @@ def parse(text, today):
         markets = {}
         for key, label, column in MARKETS:
             values = {"orders_amount": number(row[column]), "sales": number(row[column + 3]),
-                      "buyout": number(row[column + 6], percent=True), "profit": number(row[column + 9]),
+                      "buyout": None, "profit": number(row[column + 9]),
                       "margin": number(row[column + 12])}
             if any(values[k] is None for k in ("orders_amount", "sales", "profit")):
                 raise SheetError("Не заполнены денежные показатели за один из дней")
@@ -270,10 +277,15 @@ def parse(text, today):
 def collect(today, text=None):
     try:
         result = parse(read_csv() if text is None else text, today)
+        rates = collect_buyout(today - dt.timedelta(days=1), result["marketplaces"])
+        for key, rate in rates.items():
+            result["marketplaces"][key]["buyout"] = float(rate) if rate is not None else None
+        result["buyout_source"] = "TrueStats — averageRedemption"
+        result["sources"].append(result["buyout_source"])
         if text is None:
             result["year_comparison"] = collect_year_comparison(today - dt.timedelta(days=1))
         return result
-    except (SheetError, UnicodeError) as error:
+    except (SheetError, BuyoutError, UnicodeError) as error:
         day = (today - dt.timedelta(days=1)).isoformat()
         return {"source_type": "google_sheet", "source_label": "Google Sheets — «Свод по дням»",
                 "sources": ["Google Sheets — «Свод по дням»"], "errors": [str(error)],
@@ -340,7 +352,9 @@ def control_text(result):
     lines = ["Источник: Google Sheets, вкладка «Свод по дням», сезон НГ 2027."]
     if not result.get("ready"):
         return "\n".join(lines + ["Отправка отложена: " + "; ".join(result["errors"])])
-    lines += ["Показатели взяты из ячеек таблицы; заказы — сумма в рублях.", stats_line(result), "",
+    lines += ["Суммы и маржа взяты из таблицы; заказы — сумма в рублях.",
+              "Процент выкупа ВБ, Озона и Итого — готовый averageRedemption TrueStats за тот же день, без собственного расчёта.",
+              stats_line(result), "",
               f"Уровень текста: {result['level']} (по общей сумме заказов)."]
     if result.get("year_comparison"):
         comparison = result["year_comparison"]

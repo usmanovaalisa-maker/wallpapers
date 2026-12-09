@@ -6,6 +6,7 @@ import os
 import pathlib
 import sys
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
@@ -40,6 +41,11 @@ def history_payload(day=dt.date(2026, 11, 3), amount=1000):
 
 
 class SheetResultsTests(unittest.TestCase):
+    def setUp(self):
+        self.buyout = patch.object(sheet, 'collect_buyout', return_value={
+            'wb': Decimal('.83'), 'ozon': Decimal('.786'), 'total': Decimal('.829')}).start()
+        self.addCleanup(patch.stopall)
+
     def test_year_comparison_uses_same_calendar_date_combined_market_and_exact_amount(self):
         raw = json.dumps(history_payload(amount=99.99))
         result = sheet.collect(TODAY, as_csv(fixture()))
@@ -148,7 +154,7 @@ class SheetResultsTests(unittest.TestCase):
         with self.assertRaises(sheet.SheetError):
             sheet.precise_csv(as_csv(rows), json.dumps(payload))
 
-    def test_maps_marketplaces_preserving_table_total_and_negative_profit(self):
+    def test_maps_marketplaces_preserving_truestats_total_and_negative_profit(self):
         result = sheet.collect(TODAY, as_csv(fixture()))
         self.assertTrue(result["ready"])
         self.assertEqual(result["marketplaces"]["wb"]["orders_amount"], 750)
@@ -206,11 +212,48 @@ class SheetResultsTests(unittest.TestCase):
     def test_zeros_are_data_and_empty_buyout_is_not_zero_percent(self):
         rows = fixture()
         rows[-1] = ["03.11.26"] + ["0"] * 6 + [""] * 3 + ["0"] * 3 + [""] * 3
+        self.buyout.return_value = dict.fromkeys(('wb', 'ozon', 'total'))
         result = sheet.collect(TODAY, as_csv(rows))
         self.assertTrue(result["ready"])
         self.assertIn("Заказы: 0 ₽", sheet.stats_line(result))
         self.assertIn("Выкуп: нет данных", sheet.stats_line(result))
         self.assertIn("Валовая прибыль: 0 ₽", sheet.stats_line(result))
+
+    def test_table_buyout_formula_errors_and_above_hundred_are_ignored(self):
+        rows = fixture()
+        rows[6][7:10] = ['#DIV/0!', '999%', '-200%']
+        rows[-1][7:10] = ['100,3%', '#REF!', '']
+        result = sheet.collect(TODAY, as_csv(rows))
+        self.assertTrue(result['ready'])
+        self.assertEqual(result['marketplaces']['total']['buyout'], .829)
+        self.assertEqual(result['marketplaces']['ozon']['buyout'], .786)
+        self.assertEqual(result['buyout_source'], 'TrueStats — averageRedemption')
+        self.buyout.assert_called_once()
+        self.assertEqual(self.buyout.call_args.args[0], TODAY - dt.timedelta(days=1))
+
+    def test_truestats_failure_never_uses_table_buyout(self):
+        self.buyout.side_effect = sheet.BuyoutError('Нет доступа к TrueStats')
+        result = sheet.collect(TODAY, as_csv(fixture()))
+        self.assertFalse(result['ready'])
+        self.assertEqual(result['errors'], ['Нет доступа к TrueStats'])
+        self.assertEqual(sheet.stats_line(result), '')
+
+    def test_precise_read_ignores_percent_cells_even_if_their_formula_is_invalid(self):
+        rows = fixture()
+        raw_rows = []
+        for row in rows[6:]:
+            day = sheet.date_value(row[0])
+            cells = [{'v': f'Date({day.year},{day.month - 1},{day.day})'}]
+            for i, value in enumerate(row[1:], 1):
+                cells.append({'v': '#DIV/0!'} if 7 <= i <= 9 else {'v': float(sheet.number(value))})
+            row[7:10] = ['#DIV/0!', '100,3%', '999%']
+            raw_rows.append({'c': cells})
+        types = ['date'] + ['number'] * 15
+        types[7:10] = ['string'] * 3
+        raw = json.dumps({'status': 'ok', 'table': {'cols': [{'type': t} for t in types], 'rows': raw_rows}})
+        result = sheet.collect(TODAY, sheet.precise_csv(as_csv(rows), raw))
+        self.assertTrue(result['ready'])
+        self.assertEqual(result['marketplaces']['ozon']['buyout'], .786)
 
     def test_bad_sources_do_not_fall_back_to_truestats(self):
         with patch.dict(os.environ, {"RESULTS_SOURCE": "google_sheet"}), \
