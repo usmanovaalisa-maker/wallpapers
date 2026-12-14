@@ -37,6 +37,8 @@
     align-items:center; justify-content:space-between; color:#e7edf1;
     font-weight:800; font-size:22px; line-height:1; }
   .footer b { color:var(--gold); font-weight:900; }
+  .mascot { font-size:22px; color:var(--cream); }
+  .mascot svg { width:27px; height:27px; vertical-align:-5px; margin-right:5px; fill:var(--gold); }
   .footer .season { letter-spacing:1px; font-size:18px; color:#cadce2; }
 </style></head>
 <body><div class="poster">
@@ -48,7 +50,21 @@
   <div class="sticker" id="sticker"><div class="k">Сегодня</div><div class="t" id="sttitle"></div></div>
   <div class="scene" id="scene"></div>
   <div class="card"><div class="text" id="text"></div></div>
-  <div class="footer"><span>Маленькие радости · <b>«Дари Сейчас»</b></span><span class="season">НГ 2026–2027</span></div>
+  <div class="footer">
+    <span>Маленькие радости · <b>«Дари Сейчас»</b></span>
+    <span id="mascot" class="mascot" hidden>
+      <svg viewBox="0 0 30 30" aria-hidden="true">
+        <g transform="rotate(-16 15 15)">
+          <circle cx="15" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="15" cy="17" r="11"/>
+          <path d="M8 15Q9 11 13 10" stroke="#fff5dc" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+          <circle cx="15" cy="19" r="3" fill="#493345"/>
+          <path d="M15 21V28" stroke="#493345" stroke-width="2"/>
+        </g>
+      </svg>Барашек Маржик
+    </span>
+    <span class="season">НГ 2026–2027</span>
+  </div>
 </div>
 <script src="scenes.js"></script>
 <script>
@@ -69,6 +85,7 @@
     document.getElementById('scene').innerHTML=art.svg;
     document.getElementById('scene').dataset.scene=art.id;
     document.getElementById('scene').dataset.variant=art.variant;
+    document.getElementById('mascot').hidden=!art.withMarzhik;
     const sticker=document.getElementById('sticker'),title=document.getElementById('sttitle');
     title.textContent=occasion && occasion.title ? occasion.title : '';
     sticker.classList.toggle('on',Boolean(title.textContent));

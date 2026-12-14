@@ -184,6 +184,28 @@ def send_control(results, status, message=None):
     print("Контрольная копия: " + ("отправлена." if send_private(webhook, user, "\n".join(parts)) else "не отправилась."))
 
 
+def message_text(date, data, results, text, stats, reaction):
+    blocks = [text]
+    if stats:
+        blocks.append(stats)
+        if reaction:
+            blocks.append(reaction)
+    occasion = todays_occasion(date, data)
+    if occasion:
+        blocks.append(f"🎁 [B]Повод для радости[/B]: {occasion}")
+    if os.environ.get("WISHES_FILE") == "wishes/ng.json" and results.get("source_type") == "google_sheet":
+        from ng_rubrics import START, extra_lines
+        if date == START.isoformat():
+            entry = data.get("daily", {}).get(date)
+            if isinstance(entry, dict) and entry.get("marzhik_intro"):
+                blocks.insert(0, entry["marzhik_intro"])
+        blocks.extend(extra_lines(date, data, results))
+    if results.get("corporate_profit"):
+        from corporate_profit import footer
+        blocks.append(footer(results))
+    return "\n\n".join(blocks)
+
+
 def main():
     date = todays_date()
     data = team_data()
@@ -222,16 +244,7 @@ def main():
 
     title = os.environ.get("MESSAGE_TITLE") or "☕ Напутствие дня от «Дари Радость»"
     print(f"{date}: {text}" + ("\n(+ строка с итогами дня — в лог не выводится)" if stats else ""))
-    if stats:
-        text = f"{text}\n\n{stats}"
-        if reaction:
-            text += f"\n\n{reaction}"
-    occasion = todays_occasion(date, data)
-    if occasion:
-        text += f"\n\n🎁 [B]Повод для радости[/B]: {occasion}"
-    if results.get("corporate_profit"):
-        from corporate_profit import footer
-        text += "\n\n" + footer(results)
+    text = message_text(date, data, results, text, stats, reaction)
     webhook = normalize_webhook(os.environ.get("BITRIX_WEBHOOK_URL", ""))
     if not webhook:
         print("::warning::Не задан секрет BITRIX_WEBHOOK_URL — сообщение не отправлено.")

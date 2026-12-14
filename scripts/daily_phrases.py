@@ -45,20 +45,22 @@ ACTIVE = ["ng"]
 MAIN_KEYS = ["record", "up", "steady", "support"]
 REACTION_KEYS = ["reaction_" + k for k in MAIN_KEYS]
 # необязательное поле: повод для радости этого дня — отдельной строкой в конце сообщения
-OPTIONAL_KEYS = ["occasion", "occasion_title", "occasion_icon", "occasion_kind", "occasion_sources"]
+OPTIONAL_KEYS = ["occasion", "occasion_title", "occasion_icon", "occasion_kind", "occasion_sources", "marzhik"]
 ICONS = ["gift", "heart", "smile", "snowflake", "candy", "family", "tree", "star", "tea", "cake", "toy", "pancakes", "pets", "lights"]
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 # Папки scratchpad сессий Claude, запущенных в этом репозитории
 SCRATCH_GLOB = "/private/tmp/claude-*/-Users-alisatitova-Documents-wallpapers/*/scratchpad/phrases.json"
 SIMILAR = 0.8
 
-JOY_HINT = """Повод нужен каждый календарный день. Для подтверждённого праздника укажи occasion_kind=holiday
+JOY_HINT = """Добавь marzhik — короткую шутку от лица барашка Маржика про действие на открытке, до 125 символов.
+Для отдельного отзыва используй ng_reviews.py после add, не пиши его от себя.
+Повод нужен каждый календарный день. Для подтверждённого праздника укажи occasion_kind=holiday
 и occasion_sources — список URL проверенных страниц с этой датой. Не называй неофициальные праздники
 официальными или всемирными. Если подходящего праздника нет, выбери маленькую радость дня (чайная пауза,
 тёплые слова, семейная игра): occasion_kind=small_joy, occasion_sources=[]. Не выдавай идею за праздник.
 Заполни occasion (до 160 символов), occasion_title (до 26) и occasion_icon. Значок выбирай из:
 gift, heart, smile, snowflake, candy, family, tree, star, tea, cake, toy, pancakes, pets, lights.
-Выбирай по видимому сюжету: pets — кот и пёс с игрушками, lights — окно с зажжённой гирляндой.
+Выбирай по видимому сюжету: pets — Маржик играет с пёсиком, lights — окно с зажжённой гирляндой.
 Проверь, что тему можно узнать по рисунку без заголовка. Общей ассоциации «уют/забота» недостаточно:
 домики не заменяют животных, ёлка не заменяет гирлянду. Не повторяй сюжет последних семи дней
 ради другой палитры. Если подходящей сцены нет, выбери другую уместную тему с точным рисунком.
@@ -130,7 +132,7 @@ def cmd_start():
             v = data[k]["daily"][d]
             print(f"-- {d}")
             if isinstance(v, dict):
-                for f in MAIN_KEYS + REACTION_KEYS:
+                for f in MAIN_KEYS + REACTION_KEYS + ["marzhik"]:
                     if f in v:
                         print(f"  {f}: {v[f]}")
             else:
@@ -191,7 +193,11 @@ def check_obj(key, obj, errors):
         elif obj.get("occasion_kind") == "holiday" and not sources:
             errors.append("Для праздника нужен источник с подтверждением даты")
     missing = [f for f in MAIN_KEYS + REACTION_KEYS if not str(obj.get(f, "")).strip()]
-    extra = [f for f in obj if f not in MAIN_KEYS + REACTION_KEYS + OPTIONAL_KEYS]
+    extra = [f for f in obj if f not in MAIN_KEYS + REACTION_KEYS + OPTIONAL_KEYS + ["review", "marzhik_intro"]]
+    if "marzhik" in obj:
+        from ng_rubrics import valid_line
+        if not valid_line(obj["marzhik"], 125):
+            errors.append("ng.marzhik: нужна короткая реплика без ссылок и разметки, до 125 символов")
     occ = str(obj.get("occasion", ""))
     if len(occ) > 160:
         errors.append(f"{key}.occasion: {len(occ)} символов, нужно до 160")
@@ -261,6 +267,11 @@ def cmd_add(arg):
     for k in ("team", "ng"):
         if k in new:
             check_obj(k, new[k], errors)
+    if "ng" in new and isinstance(new["ng"], dict):
+        if date >= "2026-12-15" and not new["ng"].get("marzhik"):
+            errors.append("ng.marzhik: добавь реплику барашка для выбранной сцены")
+        if "review" in new["ng"]:
+            errors.append("Отзыв выбирается только из выгрузки через ng_reviews.py после add")
 
     # Похожесть: со всеми фразами трёх файлов и внутри черновика
     old = [(norm(s), s) for k in FILES for day, obj in data[k].get("daily", {}).items()
@@ -268,7 +279,7 @@ def cmd_add(arg):
     old += [(norm(s), s) for k in FILES for section, obj in data[k].items()
             if section != "daily" for s in strings(obj) if len(s) > 15]
     seen = []
-    for s in (str(new[k][f]) for k in new for f in MAIN_KEYS + REACTION_KEYS + ["occasion"] if f in new[k]):
+    for s in (str(new[k][f]) for k in new for f in MAIN_KEYS + REACTION_KEYS + ["occasion", "marzhik"] if f in new[k]):
         n = norm(s)
         for on, o in old + seen:
             sm = difflib.SequenceMatcher(None, n, on)
