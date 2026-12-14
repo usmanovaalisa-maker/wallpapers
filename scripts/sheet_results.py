@@ -24,9 +24,17 @@ MARKETS = (("wb", "ВБ", 2), ("ozon", "Озон", 3), ("total", "Итого", 1
 
 
 def date_value(value):
+    raw = value.strip()
+    weekdays = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
+    suffix = re.fullmatch(r"(.+?),\s*(пн|вт|ср|чт|пт|сб|вс)\.?", raw, re.IGNORECASE)
+    if suffix:
+        raw = suffix[1].strip()
     for fmt in ("%d.%m.%y", "%d.%m.%Y", "%Y-%m-%d"):
         try:
-            return dt.datetime.strptime(value.strip(), fmt).date()
+            day = dt.datetime.strptime(raw, fmt).date()
+            if suffix and day.weekday() != weekdays.index(suffix[2].lower()):
+                return None
+            return day
         except ValueError:
             pass
     return None

@@ -46,6 +46,18 @@ class SheetResultsTests(unittest.TestCase):
             'wb': Decimal('.83'), 'ozon': Decimal('.786'), 'total': Decimal('.829')}).start()
         self.addCleanup(patch.stopall)
 
+    def test_display_dates_with_weekdays_keep_the_exact_reporting_day(self):
+        rows = fixture()
+        rows[6][0] = '02.11.26, пн'
+        rows[7][0] = '03.11.26, вт'
+        result = sheet.collect(TODAY, as_csv(rows))
+        self.assertTrue(result['ready'])
+        self.assertEqual(result['end'], '2026-11-03')
+        self.assertEqual(result['marketplaces']['total']['orders_amount'], 1000)
+        self.assertEqual(sheet.date_value('03.11.2026, ВТ.'), dt.date(2026, 11, 3))
+        self.assertIsNone(sheet.date_value('03.11.26, пн'))
+        self.assertIsNone(sheet.date_value('03.11.26, любое'))
+
     def test_year_comparison_uses_same_calendar_date_combined_market_and_exact_amount(self):
         raw = json.dumps(history_payload(amount=99.99))
         result = sheet.collect(TODAY, as_csv(fixture()))
@@ -133,6 +145,8 @@ class SheetResultsTests(unittest.TestCase):
 
     def test_precise_cells_drive_totals_and_inconsistent_reads_are_rejected(self):
         rows = fixture()
+        rows[6][0] = '02.11.26, пн'
+        rows[7][0] = '03.11.26, вт'
         raw_rows = []
         for row in rows[6:]:
             date = sheet.date_value(row[0])
